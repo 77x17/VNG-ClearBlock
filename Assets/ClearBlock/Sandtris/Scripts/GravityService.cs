@@ -7,8 +7,8 @@ namespace ClearBlock.Sandtris
     public sealed class GravityService : MonoBehaviour
     {
         [SerializeField] private GridManager grid;
-        [SerializeField, Min(0.01f)] private float baseMoveDuration = 0.08f;
-        [SerializeField, Min(0f)] private float durationPerCell = 0.035f;
+        [SerializeField, Min(0.01f)] private float baseMoveDuration = 0.13f;
+        [SerializeField, Min(0f)] private float durationPerCell = 0.055f;
 
         public IEnumerator CollapseAllColumns()
         {
@@ -36,8 +36,8 @@ namespace ClearBlock.Sandtris
                         if (tile.View != null)
                         {
                             float duration = baseMoveDuration + (durationPerCell * distance);
-                            tile.View.MoveTo(grid.GridToWorld(to), duration, Ease.OutQuad);
-                            longestDuration = Mathf.Max(longestDuration, duration);
+                            Tween tween = tile.View.MoveTo(grid.GridToWorld(to), duration, Ease.OutCubic);
+                            longestDuration = Mathf.Max(longestDuration, tween.Duration());
                         }
                     }
 

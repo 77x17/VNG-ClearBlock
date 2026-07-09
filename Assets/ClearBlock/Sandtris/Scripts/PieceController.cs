@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using DG.Tweening;
 using UnityEngine;
@@ -8,17 +9,18 @@ namespace ClearBlock.Sandtris
     {
         [SerializeField, Min(0.01f)] private float horizontalInitialRepeatDelay = 0.16f;
         [SerializeField, Min(0.01f)] private float horizontalMoveCooldown = 0.055f;
+        [SerializeField, Min(0f)] private float horizontalBlockedFeedbackCooldown = 0.13f;
 
         [Header("Move Feel")]
         [SerializeField, Min(0f)] private float horizontalMoveDuration = 0.07f;
         [SerializeField, Min(0f)] private float normalFallMoveDuration = 0.15f;
         [SerializeField, Min(0f)] private float softDropMoveDuration = 0.055f;
-        [SerializeField, Min(0f)] private float hardDropBaseDuration = 0.1f;
-        [SerializeField, Min(0f)] private float hardDropDurationPerCell = 0.012f;
-        [SerializeField, Min(0f)] private float hardDropMaxDuration = 0.28f;
-        [SerializeField, Min(0f)] private float hardDropLockDelay = 0.055f;
+        [SerializeField, Min(0f)] private float hardDropBaseDuration = 0.045f;
+        [SerializeField, Min(0f)] private float hardDropDurationPerCell = 0.006f;
+        [SerializeField, Min(0f)] private float hardDropMaxDuration = 0.14f;
+        [SerializeField, Min(0f)] private float hardDropLockDelay = 0.025f;
         [SerializeField, Range(0f, 0.35f)] private float fallSquashAmount = 0.055f;
-        [SerializeField, Range(0f, 0.45f)] private float hardDropSquashAmount = 0.16f;
+        [SerializeField, Range(0f, 0.45f)] private float hardDropSquashAmount = 0.09f;
         [SerializeField, Min(0.01f)] private float squashDuration = 0.12f;
 
         private readonly List<TileView> coverViews = new List<TileView>();
@@ -27,11 +29,13 @@ namespace ClearBlock.Sandtris
         private TileView animalView;
         private float fallTimer;
         private float horizontalTimer;
+        private float nextBlockedFeedbackTime;
         private int activeHorizontalDirection;
         private bool locked;
         private bool inputLocked;
         private Tween moveTween;
         private Sequence squashSequence;
+        private Coroutine hardDropRoutine;
 
         public PieceData Data { get; private set; }
         public Vector2Int AnchorGridPosition { get; private set; }
@@ -52,6 +56,7 @@ namespace ClearBlock.Sandtris
             inputLocked = false;
             fallTimer = 0f;
             horizontalTimer = 0f;
+            nextBlockedFeedbackTime = 0f;
             activeHorizontalDirection = 0;
             coverViews.Clear();
 
@@ -195,6 +200,12 @@ namespace ClearBlock.Sandtris
                 return true;
             }
 
+            if (WouldCrossHorizontalBounds(target) && Time.time >= nextBlockedFeedbackTime)
+            {
+                gameManager.NotifyPieceBlockedHorizontal(direction);
+                nextBlockedFeedbackTime = Time.time + horizontalBlockedFeedbackCooldown;
+            }
+
             return false;
         }
 
@@ -235,7 +246,18 @@ namespace ClearBlock.Sandtris
 
         private void HardDrop()
         {
+            if (locked || inputLocked)
+            {
+                return;
+            }
+
             inputLocked = true;
+            if (hardDropRoutine != null)
+            {
+                StopCoroutine(hardDropRoutine);
+                hardDropRoutine = null;
+            }
+
             int droppedCells = 0;
             while (grid.CanOccupyPiece(AnchorGridPosition + Vector2Int.down, Data))
             {
@@ -247,24 +269,8 @@ namespace ClearBlock.Sandtris
                 hardDropMaxDuration,
                 hardDropBaseDuration + Mathf.Max(0, droppedCells) * hardDropDurationPerCell);
             Vector3 impactPosition = grid.GridToWorld(AnimalGridPosition);
-            ApplyPosition(duration, Ease.InCubic, hardDropSquashAmount)
-                .OnComplete(() =>
-                {
-                    if (this == null || locked)
-                    {
-                        return;
-                    }
-
-                    SnapPieceRootToGrid();
-                    gameManager.NotifyPieceHardDropped(droppedCells, impactPosition);
-                    DOVirtual.DelayedCall(hardDropLockDelay, () =>
-                    {
-                        if (this != null)
-                        {
-                            Lock();
-                        }
-                    });
-                });
+            ApplyPosition(duration, Ease.InQuad, hardDropSquashAmount);
+            hardDropRoutine = StartCoroutine(CompleteHardDrop(droppedCells, impactPosition, duration));
         }
 
         private void Lock()
@@ -276,8 +282,39 @@ namespace ClearBlock.Sandtris
 
             locked = true;
             inputLocked = true;
+            if (hardDropRoutine != null)
+            {
+                StopCoroutine(hardDropRoutine);
+                hardDropRoutine = null;
+            }
+
             SnapVisualsToGrid();
             gameManager.NotifyPieceLocked(this);
+        }
+
+        private IEnumerator CompleteHardDrop(int droppedCells, Vector3 impactWorldPosition, float moveDuration)
+        {
+            if (moveDuration > 0f)
+            {
+                yield return new WaitForSeconds(moveDuration);
+            }
+
+            if (locked)
+            {
+                hardDropRoutine = null;
+                yield break;
+            }
+
+            SnapPieceRootToGrid();
+            gameManager.NotifyPieceHardDropped(droppedCells, impactWorldPosition);
+
+            if (hardDropLockDelay > 0f)
+            {
+                yield return new WaitForSeconds(hardDropLockDelay);
+            }
+
+            hardDropRoutine = null;
+            Lock();
         }
 
         private Tween ApplyPosition(float duration, Ease ease, float squashAmount)
@@ -363,6 +400,20 @@ namespace ClearBlock.Sandtris
                 .Append(transform.DOScale(squash, squashDuration * 0.34f).SetEase(Ease.OutQuad))
                 .Append(transform.DOScale(stretch, squashDuration * 0.24f).SetEase(Ease.InOutSine))
                 .Append(transform.DOScale(Vector3.one, squashDuration * 0.42f).SetEase(Ease.OutBack));
+        }
+
+        private bool WouldCrossHorizontalBounds(Vector2Int anchorPosition)
+        {
+            for (int i = 0; i < Data.OccupiedCount; i++)
+            {
+                Vector2Int position = anchorPosition + Data.GetOccupiedOffset(i);
+                if (position.x < 0 || position.x >= grid.Width)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private Vector3 OffsetToLocalPosition(Vector2Int offset)

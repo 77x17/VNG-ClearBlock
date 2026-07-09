@@ -45,6 +45,10 @@ namespace ClearBlock.Sandtris
         [SerializeField, Min(1)] private int scorePerSpeedLevel = 250;
         [SerializeField, Min(0.005f)] private float fallIntervalReductionPerLevel = 0.055f;
 
+        [Header("Resolution Feel")]
+        [SerializeField, Min(0.01f)] private float animalDisappearDuration = 0.34f;
+        [SerializeField, Min(0f)] private float noEatPauseDuration = 0.2f;
+
         private PieceController activePiece;
         private readonly List<LockedCoverTile> lockedCoverTiles = new List<LockedCoverTile>();
         private bool boardFeedbackConfigured;
@@ -106,6 +110,15 @@ namespace ClearBlock.Sandtris
             }
         }
 
+        public void NotifyPieceBlockedHorizontal(int direction)
+        {
+            if (State == GameState.Playing)
+            {
+                EnsureBoardFeedback(false);
+                boardFeedback.PlayHorizontalBlocked(direction);
+            }
+        }
+
         public void NotifyPieceHardDropped(int droppedCells, Vector3 impactWorldPosition)
         {
             if (State == GameState.Playing)
@@ -154,7 +167,7 @@ namespace ClearBlock.Sandtris
 
             if (animalView != null)
             {
-                animalView.PlayEatEffect(0.16f);
+                animalView.PlayEatEffect(animalDisappearDuration);
             }
 
             var eatenTiles = matchService.FindEatableTiles(animalPosition, data.animalId);
@@ -168,7 +181,7 @@ namespace ClearBlock.Sandtris
             else
             {
                 SetStateText(string.Empty);
-                yield return new WaitForSeconds(0.08f);
+                yield return new WaitForSeconds(noEatPauseDuration);
             }
 
             for (int i = 0; i < lockedCoverTiles.Count; i++)

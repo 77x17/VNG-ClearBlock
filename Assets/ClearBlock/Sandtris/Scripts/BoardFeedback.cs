@@ -12,17 +12,22 @@ namespace ClearBlock.Sandtris
         [SerializeField] private ParticleSystem hardDropParticles;
 
         [Header("Horizontal Move")]
-        [SerializeField, Min(0f)] private float horizontalPunchDistance = 0.035f;
-        [SerializeField, Min(0.01f)] private float horizontalPunchDuration = 0.16f;
-        [SerializeField, Min(0f)] private float horizontalReboundRatio = 0.18f;
+        [SerializeField, Min(0f)] private float horizontalNudgeDistance = 0.006f;
+        [SerializeField, Min(0.01f)] private float horizontalNudgeDuration = 0.09f;
+        [SerializeField, Min(0f)] private float horizontalNudgeReboundRatio = 0.08f;
+
+        [Header("Horizontal Blocked")]
+        [SerializeField, Min(0f)] private float horizontalPunchDistance = 0.022f;
+        [SerializeField, Min(0.01f)] private float horizontalPunchDuration = 0.13f;
+        [SerializeField, Min(0f)] private float horizontalReboundRatio = 0.12f;
 
         [Header("Hard Drop")]
-        [SerializeField, Min(0f)] private float hardDropBaseDistance = 0.085f;
-        [SerializeField, Min(0f)] private float hardDropDistancePerCell = 0.0035f;
-        [SerializeField, Min(0f)] private float hardDropMaxDistance = 0.15f;
-        [SerializeField, Min(0f)] private float hardDropReboundDistance = 0.025f;
-        [SerializeField, Min(0.01f)] private float hardDropDuration = 0.24f;
-        [SerializeField, Min(1)] private int baseParticleBurst = 12;
+        [SerializeField, Min(0f)] private float hardDropBaseDistance = 0.045f;
+        [SerializeField, Min(0f)] private float hardDropDistancePerCell = 0.0022f;
+        [SerializeField, Min(0f)] private float hardDropMaxDistance = 0.09f;
+        [SerializeField, Min(0f)] private float hardDropReboundDistance = 0.012f;
+        [SerializeField, Min(0.01f)] private float hardDropDuration = 0.16f;
+        [SerializeField, Min(1)] private int baseParticleBurst = 8;
         [SerializeField, Min(0)] private int particlesPerDroppedCell = 1;
 
         private readonly List<RootState> rootStates = new List<RootState>();
@@ -51,49 +56,12 @@ namespace ClearBlock.Sandtris
 
         public void PlayHorizontalMove(int direction)
         {
-            if (direction == 0)
-            {
-                return;
-            }
+            PlayHorizontalMotion(direction, horizontalNudgeDistance, horizontalNudgeDuration, horizontalNudgeReboundRatio);
+        }
 
-            CaptureRootStatesIfNeeded();
-            int generation = BeginFeedback();
-            if (generation < 0)
-            {
-                return;
-            }
-
-            float signedDistance = Mathf.Sign(direction) * horizontalPunchDistance;
-            float reboundDistance = -signedDistance * horizontalReboundRatio;
-            float firstStepDuration = horizontalPunchDuration * 0.38f;
-            float secondStepDuration = horizontalPunchDuration * 0.28f;
-            float settleDuration = horizontalPunchDuration - firstStepDuration - secondStepDuration;
-
-            for (int i = 0; i < rootStates.Count; i++)
-            {
-                RootState state = rootStates[i];
-                if (state.Transform == null)
-                {
-                    continue;
-                }
-
-                state.Transform.DOKill();
-                Vector3 basePosition = state.BaseLocalPosition;
-
-                DOTween.Sequence()
-                    .Append(state.Transform.DOLocalMove(basePosition + new Vector3(signedDistance, 0f, 0f), firstStepDuration).SetEase(Ease.OutCubic))
-                    .Append(state.Transform.DOLocalMove(basePosition + new Vector3(reboundDistance, 0f, 0f), secondStepDuration).SetEase(Ease.InOutSine))
-                    .Append(state.Transform.DOLocalMove(basePosition, settleDuration).SetEase(Ease.OutSine))
-                    .OnComplete(() =>
-                    {
-                        if (state.Transform != null)
-                        {
-                            state.Transform.localPosition = basePosition;
-                        }
-
-                        NotifyRootSettled(generation);
-                    });
-            }
+        public void PlayHorizontalBlocked(int direction)
+        {
+            PlayHorizontalMotion(direction, horizontalPunchDistance, horizontalPunchDuration, horizontalReboundRatio);
         }
 
         public void PlayHardDrop(int droppedCells, Vector3 impactWorldPosition)
@@ -135,6 +103,53 @@ namespace ClearBlock.Sandtris
             }
 
             EmitHardDropParticles(droppedCells, impactWorldPosition);
+        }
+
+        private void PlayHorizontalMotion(int direction, float distance, float duration, float reboundRatio)
+        {
+            if (direction == 0 || distance <= 0f || duration <= 0f)
+            {
+                return;
+            }
+
+            CaptureRootStatesIfNeeded();
+            int generation = BeginFeedback();
+            if (generation < 0)
+            {
+                return;
+            }
+
+            float signedDistance = Mathf.Sign(direction) * distance;
+            float reboundDistance = -signedDistance * reboundRatio;
+            float firstStepDuration = duration * 0.34f;
+            float secondStepDuration = duration * 0.24f;
+            float settleDuration = Mathf.Max(0.01f, duration - firstStepDuration - secondStepDuration);
+
+            for (int i = 0; i < rootStates.Count; i++)
+            {
+                RootState state = rootStates[i];
+                if (state.Transform == null)
+                {
+                    continue;
+                }
+
+                state.Transform.DOKill();
+                Vector3 basePosition = state.BaseLocalPosition;
+
+                DOTween.Sequence()
+                    .Append(state.Transform.DOLocalMove(basePosition + new Vector3(signedDistance, 0f, 0f), firstStepDuration).SetEase(Ease.OutCubic))
+                    .Append(state.Transform.DOLocalMove(basePosition + new Vector3(reboundDistance, 0f, 0f), secondStepDuration).SetEase(Ease.InOutSine))
+                    .Append(state.Transform.DOLocalMove(basePosition, settleDuration).SetEase(Ease.OutSine))
+                    .OnComplete(() =>
+                    {
+                        if (state.Transform != null)
+                        {
+                            state.Transform.localPosition = basePosition;
+                        }
+
+                        NotifyRootSettled(generation);
+                    });
+            }
         }
 
         private int BeginFeedback()

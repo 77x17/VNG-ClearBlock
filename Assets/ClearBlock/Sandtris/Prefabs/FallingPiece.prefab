@@ -46,3 +46,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   horizontalInitialRepeatDelay: 0.16
   horizontalMoveCooldown: 0.055
+  horizontalMoveDuration: 0.07
+  normalFallMoveDuration: 0.15
+  softDropMoveDuration: 0.055
+  hardDropBaseDuration: 0.1
+  hardDropDurationPerCell: 0.012
+  hardDropMaxDuration: 0.28
+  hardDropLockDelay: 0.055
+  fallSquashAmount: 0.055
+  hardDropSquashAmount: 0.16
+  squashDuration: 0.12

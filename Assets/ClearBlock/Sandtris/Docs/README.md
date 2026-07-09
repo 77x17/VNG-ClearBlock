@@ -10,15 +10,17 @@ This demo is a 2D URP/WebGL-ready prototype for a Sandtris-style falling piece g
 - Every cover layer is one contiguous row; it always overlaps the layer below by at least one column so the whole piece stays connected.
 - Cover tile ids are still random and independent; color is the placeholder id signal.
 - A locked animal eats all connected neighboring cover tiles with the same id, then disappears.
+- Eating/removal effects use a slower pop, wobble, fade, and stagger so clusters resolve in visible steps.
 - If it eats nothing, the animal still disappears and all cover tiles in the falling shape enter the grid.
-- Remaining cover tiles collapse downward after each resolution.
+- Remaining cover tiles collapse downward after each resolution with eased movement and a small settle squash.
 - Locking snaps every released tile back to its exact grid world position before it enters the grid.
 - Keyboard input: `A/D` or arrow keys move; holding left/right repeats movement after a short delay. `Down`/`S` soft-drops, `Space` hard-drops.
+- Falling pieces use DOTween movement with separate Inspector tuning for horizontal move, normal fall, soft drop, hard drop, lock delay, and squash. Hard drop locks through a coroutine instead of relying on tween completion callbacks, so gameplay continues even if presentation tweens are interrupted.
 - Tiles intentionally have no text labels; animal tiles use a white border.
 - Tile ids use the `GridManager.idSprites` array; the demo scene fills ids `0..3` with `tile_00.png` through `tile_03.png`.
 - Next-piece preview has a Tetris-style framed box. Adjust `boxSize`, `previewPadding`, and `contentScale` on `NextPiecePreview` to resize the box and its tiles.
 - UI includes score, speed level, next-piece preview, game over, and restart.
-- Board movement feedback uses DOTween: horizontal moves nudge the board visuals, locked tiles, and active piece softly; hard drops ease downward and emit particles. Tiles snap back to the logical grid when the feedback settles.
+- Board movement feedback uses DOTween: normal horizontal moves only nudge the board very lightly, pushing into the left/right wall plays a clearer side shake, and hard drops use a shorter downward impact with particles. Tiles snap back to the logical grid when the feedback settles.
 - `background_video.mp4` in `Assets/ClearBlock/Sandtris/Art` is used as the animated full-camera background. `BackgroundVideoFitter` adds a configurable dim overlay so gameplay stays readable. The builder also copies the video to `Assets/StreamingAssets/background_video.mp4` for WebGL URL playback; `background.jpg` remains as the loading/fallback image.
 - Runtime and WebGL settings target a fixed portrait resolution of `1080 x 1920`; the camera is centered on the board for that aspect.
 
