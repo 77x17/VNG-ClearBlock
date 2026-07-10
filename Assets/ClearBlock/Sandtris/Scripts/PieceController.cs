@@ -7,9 +7,24 @@ namespace ClearBlock.Sandtris
 {
     public sealed class PieceController : MonoBehaviour
     {
+        private enum PointerGestureAxis
+        {
+            None,
+            Horizontal,
+            Down,
+            Ignored
+        }
+
         [SerializeField, Min(0.01f)] private float horizontalInitialRepeatDelay = 0.16f;
         [SerializeField, Min(0.01f)] private float horizontalMoveCooldown = 0.055f;
         [SerializeField, Min(0f)] private float horizontalBlockedFeedbackCooldown = 0.13f;
+
+        [Header("Touch Input")]
+        [SerializeField] private bool touchInputEnabled = true;
+        [SerializeField, Range(0.005f, 0.2f)] private float minimumSwipeScreenRatio = 0.025f;
+        [SerializeField, Min(0.1f)] private float horizontalSwipeSensitivity = 1f;
+        [SerializeField, Range(0.1f, 0.6f)] private float doubleTapMaxDelay = 0.32f;
+        [SerializeField, Range(0.005f, 0.25f)] private float doubleTapMaxDistanceScreenRatio = 0.08f;
 
         [Header("Move Feel")]
         [SerializeField, Min(0f)] private float horizontalMoveDuration = 0.07f;
@@ -36,6 +51,13 @@ namespace ClearBlock.Sandtris
         private Tween moveTween;
         private Sequence squashSequence;
         private Coroutine hardDropRoutine;
+        private int trackedFingerId = -1;
+        private bool mousePointerTracked;
+        private Vector2 pointerStartPosition;
+        private float pointerAxisReference;
+        private PointerGestureAxis pointerGestureAxis;
+        private float previousTapTime = float.NegativeInfinity;
+        private Vector2 previousTapPosition;
 
         public PieceData Data { get; private set; }
         public Vector2Int AnchorGridPosition { get; private set; }
@@ -58,6 +80,8 @@ namespace ClearBlock.Sandtris
             horizontalTimer = 0f;
             nextBlockedFeedbackTime = 0f;
             activeHorizontalDirection = 0;
+            ResetPointerTracking();
+            previousTapTime = float.NegativeInfinity;
             coverViews.Clear();
 
             transform.position = grid.GridToWorld(AnchorGridPosition);
@@ -86,8 +110,20 @@ namespace ClearBlock.Sandtris
                 return;
             }
 
+            HandlePointerInput();
+            if (locked || inputLocked)
+            {
+                return;
+            }
+
             HandleHorizontalInput();
             HandleDropInput();
+        }
+
+        private void OnDisable()
+        {
+            ResetPointerTracking();
+            previousTapTime = float.NegativeInfinity;
         }
 
         public void ReleaseTileViews(
@@ -209,6 +245,271 @@ namespace ClearBlock.Sandtris
             return false;
         }
 
+        private void HandlePointerInput()
+        {
+            if (!touchInputEnabled)
+            {
+                return;
+            }
+
+            if (Input.touchCount > 0 || trackedFingerId >= 0)
+            {
+                HandleTouchInput();
+                return;
+            }
+
+            HandleMouseInput();
+        }
+
+        private void HandleTouchInput()
+        {
+            if (trackedFingerId < 0)
+            {
+                for (int i = 0; i < Input.touchCount; i++)
+                {
+                    Touch newTouch = Input.GetTouch(i);
+                    if (newTouch.phase != TouchPhase.Began)
+                    {
+                        continue;
+                    }
+
+                    trackedFingerId = newTouch.fingerId;
+                    BeginPointerGesture(newTouch.position);
+                    break;
+                }
+            }
+
+            for (int i = 0; i < Input.touchCount; i++)
+            {
+                Touch touch = Input.GetTouch(i);
+                if (touch.fingerId != trackedFingerId)
+                {
+                    continue;
+                }
+
+                if (touch.phase == TouchPhase.Canceled)
+                {
+                    ResetPointerTracking();
+                    previousTapTime = float.NegativeInfinity;
+                }
+                else if (touch.phase == TouchPhase.Ended)
+                {
+                    UpdatePointerGesture(touch.position);
+                    FinishPointerGesture(touch.position);
+                }
+                else if (touch.phase == TouchPhase.Moved)
+                {
+                    UpdatePointerGesture(touch.position);
+                }
+
+                return;
+            }
+
+            if (trackedFingerId >= 0)
+            {
+                // The OS can occasionally drop a touch when the app loses focus.
+                ResetPointerTracking();
+            }
+        }
+
+        private void HandleMouseInput()
+        {
+            Vector2 mousePosition = Input.mousePosition;
+            if (Input.GetMouseButtonDown(0))
+            {
+                mousePointerTracked = true;
+                BeginPointerGesture(mousePosition);
+            }
+
+            if (!mousePointerTracked)
+            {
+                return;
+            }
+
+            if (Input.GetMouseButton(0))
+            {
+                UpdatePointerGesture(mousePosition);
+            }
+
+            if (Input.GetMouseButtonUp(0))
+            {
+                UpdatePointerGesture(mousePosition);
+                FinishPointerGesture(mousePosition);
+            }
+        }
+
+        private void BeginPointerGesture(Vector2 position)
+        {
+            pointerStartPosition = position;
+            pointerAxisReference = 0f;
+            pointerGestureAxis = PointerGestureAxis.None;
+        }
+
+        private void UpdatePointerGesture(Vector2 position)
+        {
+            if (pointerGestureAxis == PointerGestureAxis.Ignored)
+            {
+                return;
+            }
+
+            Vector2 delta = position - pointerStartPosition;
+            float screenWidth = Mathf.Max(1f, Screen.width);
+            float minimumSwipeDistance = screenWidth * minimumSwipeScreenRatio;
+
+            if (pointerGestureAxis == PointerGestureAxis.None)
+            {
+                bool isHorizontal = Mathf.Abs(delta.x) >= minimumSwipeDistance &&
+                                    Mathf.Abs(delta.x) >= Mathf.Abs(delta.y);
+                bool isDown = -delta.y >= minimumSwipeDistance &&
+                              Mathf.Abs(delta.y) > Mathf.Abs(delta.x);
+
+                if (isHorizontal)
+                {
+                    StartHorizontalDrag(delta.x, minimumSwipeDistance);
+                }
+                else if (isDown)
+                {
+                    StartDownDrag(minimumSwipeDistance);
+                }
+                else if (delta.y >= minimumSwipeDistance && Mathf.Abs(delta.y) > Mathf.Abs(delta.x))
+                {
+                    pointerGestureAxis = PointerGestureAxis.Ignored;
+                    previousTapTime = float.NegativeInfinity;
+                }
+
+                if (pointerGestureAxis == PointerGestureAxis.None ||
+                    pointerGestureAxis == PointerGestureAxis.Ignored || locked || inputLocked)
+                {
+                    return;
+                }
+            }
+
+            float pixelsPerCell = GetGesturePixelsPerCell(screenWidth);
+            if (pointerGestureAxis == PointerGestureAxis.Horizontal)
+            {
+                ContinueHorizontalDrag(position.x, pixelsPerCell);
+                return;
+            }
+
+            if (pointerGestureAxis == PointerGestureAxis.Down)
+            {
+                ContinueDownDrag(position.y, pixelsPerCell);
+            }
+        }
+
+        private void StartHorizontalDrag(float deltaX, float minimumSwipeDistance)
+        {
+            pointerGestureAxis = PointerGestureAxis.Horizontal;
+            previousTapTime = float.NegativeInfinity;
+
+            int direction = deltaX > 0f ? 1 : -1;
+            TryMoveHorizontal(direction);
+            pointerAxisReference = pointerStartPosition.x + direction * minimumSwipeDistance;
+        }
+
+        private void ContinueHorizontalDrag(float currentX, float pixelsPerCell)
+        {
+            float remainingDistance = currentX - pointerAxisReference;
+            while (Mathf.Abs(remainingDistance) >= pixelsPerCell && !locked && !inputLocked)
+            {
+                int direction = remainingDistance > 0f ? 1 : -1;
+                if (!TryMoveHorizontal(direction))
+                {
+                    // Re-anchor at the wall so reversing the drag remains responsive.
+                    pointerAxisReference = currentX;
+                    break;
+                }
+
+                pointerAxisReference += direction * pixelsPerCell;
+                remainingDistance = currentX - pointerAxisReference;
+            }
+        }
+
+        private void StartDownDrag(float minimumSwipeDistance)
+        {
+            pointerGestureAxis = PointerGestureAxis.Down;
+            previousTapTime = float.NegativeInfinity;
+            fallTimer = 0f;
+            StepDownOrLock(true);
+            pointerAxisReference = pointerStartPosition.y - minimumSwipeDistance;
+        }
+
+        private void ContinueDownDrag(float currentY, float pixelsPerCell)
+        {
+            float remainingDistance = pointerAxisReference - currentY;
+            while (remainingDistance >= pixelsPerCell && !locked && !inputLocked)
+            {
+                fallTimer = 0f;
+                StepDownOrLock(true);
+                pointerAxisReference -= pixelsPerCell;
+                remainingDistance = pointerAxisReference - currentY;
+            }
+        }
+
+        private float GetGesturePixelsPerCell(float screenWidth)
+        {
+            float pixelsPerCell = screenWidth / Mathf.Max(1, grid.Width);
+            Camera mainCamera = Camera.main;
+            if (mainCamera != null)
+            {
+                Vector3 firstCell = mainCamera.WorldToScreenPoint(grid.GridToWorld(Vector2Int.zero));
+                Vector3 nextCell = mainCamera.WorldToScreenPoint(grid.GridToWorld(Vector2Int.right));
+                float renderedCellWidth = Mathf.Abs(nextCell.x - firstCell.x);
+                if (renderedCellWidth >= 1f)
+                {
+                    pixelsPerCell = renderedCellWidth;
+                }
+            }
+
+            return Mathf.Max(1f, pixelsPerCell / Mathf.Max(0.1f, horizontalSwipeSensitivity));
+        }
+
+        private void FinishPointerGesture(Vector2 endPosition)
+        {
+            float screenWidth = Mathf.Max(1f, Screen.width);
+            float minimumSwipeDistance = screenWidth * minimumSwipeScreenRatio;
+            bool isTap = pointerGestureAxis == PointerGestureAxis.None &&
+                         Vector2.Distance(pointerStartPosition, endPosition) < minimumSwipeDistance;
+
+            if (isTap)
+            {
+                HandleTap(endPosition, screenWidth);
+            }
+            else if (pointerGestureAxis == PointerGestureAxis.None)
+            {
+                previousTapTime = float.NegativeInfinity;
+            }
+
+            ResetPointerTracking();
+        }
+
+        private void HandleTap(Vector2 tapPosition, float screenWidth)
+        {
+            float elapsed = Time.unscaledTime - previousTapTime;
+            float maximumTapDistance = screenWidth * doubleTapMaxDistanceScreenRatio;
+            bool isDoubleTap = elapsed <= doubleTapMaxDelay &&
+                               Vector2.Distance(previousTapPosition, tapPosition) <= maximumTapDistance;
+
+            if (isDoubleTap)
+            {
+                previousTapTime = float.NegativeInfinity;
+                HardDrop();
+                return;
+            }
+
+            previousTapTime = Time.unscaledTime;
+            previousTapPosition = tapPosition;
+        }
+
+        private void ResetPointerTracking()
+        {
+            trackedFingerId = -1;
+            mousePointerTracked = false;
+            pointerStartPosition = Vector2.zero;
+            pointerAxisReference = 0f;
+            pointerGestureAxis = PointerGestureAxis.None;
+        }
+
         private void HandleDropInput()
         {
             if (Input.GetKeyDown(KeyCode.Space))
@@ -230,7 +531,7 @@ namespace ClearBlock.Sandtris
             }
         }
 
-        private void StepDownOrLock(bool isSoftDropping)
+        private bool StepDownOrLock(bool isSoftDropping)
         {
             Vector2Int target = AnchorGridPosition + Vector2Int.down;
             if (grid.CanOccupyPiece(target, Data))
@@ -238,10 +539,11 @@ namespace ClearBlock.Sandtris
                 AnchorGridPosition = target;
                 float duration = isSoftDropping ? softDropMoveDuration : normalFallMoveDuration;
                 ApplyPosition(duration, Ease.OutCubic, fallSquashAmount);
-                return;
+                return true;
             }
 
             Lock();
+            return false;
         }
 
         private void HardDrop()

@@ -46,6 +46,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   horizontalInitialRepeatDelay: 0.16
   horizontalMoveCooldown: 0.055
+  horizontalBlockedFeedbackCooldown: 0.13
+  touchInputEnabled: 1
+  minimumSwipeScreenRatio: 0.025
+  horizontalSwipeSensitivity: 1
+  doubleTapMaxDelay: 0.32
+  doubleTapMaxDistanceScreenRatio: 0.08
   horizontalMoveDuration: 0.07
   normalFallMoveDuration: 0.15
   softDropMoveDuration: 0.055
